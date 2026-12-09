@@ -3,84 +3,112 @@
 Une liste de souhaits de Noël à partager avec ta famille, en temps réel.
 - **Toi :** tu ajoutes des souhaits (nom, lien vers une boutique, photo, détails) à tout moment, et tu partages le lien.
 - **Les invités :** ils ouvrent le lien, choisissent un cadeau avec « Je l’offre », et il est réservé pour tous les autres.
-- **La surprise est préservée :** les règles de sécurité Firestore empêchent la propriétaire de la liste de lire les réservations.
+- **La surprise est préservée :** le serveur refuse de montrer les réservations à la propriétaire de la liste.
 
-## Configuration Firebase (gratuite, une seule fois)
-1. Va sur https://console.firebase.google.com puis clique sur **Ajouter un projet** (Analytics n’est pas nécessaire).
-2. **Créer → Firestore Database → Créer une base de données** (mode production, emplacement EU).
-3. **Créer → Authentication → Commencer → Mode de connexion → Anonyme → Activer**.
-4. **Paramètres du projet → Vos applications → Web (</>)** : enregistre l’application, puis copie les valeurs de configuration dans un nouveau fichier `.env` (voir `.env.example`).
-5. Lance `npx firebase login`, puis `npx firebase use --add` et choisis ton projet.
-6. Lance `npm run deploy`. La commande affiche ton adresse (`https://<projet>.web.app`).
+## Comment c’est fait
+- **L’appli** (`src/`) : React + Vite, installable sur le téléphone (PWA).
+- **Le serveur** (`server/`) : un petit programme Node.js qui sert l’appli et l’API `/api`.
+- **Les données** : une base **PostgreSQL**. Les tables sont créées automatiquement au premier démarrage.
+  L’adresse de la base se règle dans le fichier `.env` (variable `DATABASE_URL`).
 
-Sur ton téléphone, ouvre l’adresse puis choisis **Ajouter à l’écran d’accueil** (menu ⋮ de Chrome, ou bouton Partager dans Safari).
+Pour mettre l’appli en ligne sur ton propre serveur (Raspberry Pi), voir **[SERVER.md](SERVER.md)**.
 
-## Lancer l’appli en local pour tester
-
-Pas besoin de compte Firebase : l’appli tourne sur ton ordinateur avec une **fausse base de données locale** (l’émulateur Firebase). Les données sont effacées quand tu l’arrêtes.
+## Lancer l’appli sur Windows
 
 ### 1. Prérequis (une seule fois)
-- **Node.js 20 ou plus** : vérifie avec `node -v`.
-- **Java 21**, nécessaire à l’émulateur. Dans un terminal WSL normal (pas via Claude, car `sudo` demande ton mot de passe) :
+- **Node.js 22.13 ou plus** (idéalement la version LTS). Ouvre **PowerShell** et tape :
 
-      sudo apt install -y openjdk-21-jre-headless
+      winget install OpenJS.NodeJS.LTS
 
-- **Les dépendances du projet**, depuis le dossier `santa-list` :
+  Ou télécharge l’installeur « LTS » sur https://nodejs.org. **Ferme puis rouvre PowerShell**, puis vérifie avec `node -v`.
 
+- **Les dépendances du projet**. Dans PowerShell, va dans le dossier du projet puis installe :
+
+      cd C:\chemin\vers\santa-list
       npm install
 
-### 2. Démarrer (deux terminaux)
+  Astuce : dans l’Explorateur de fichiers, ouvre le dossier `santa-list`, tape `powershell` dans la barre d’adresse puis Entrée. PowerShell s’ouvre directement dans ce dossier.
 
-    # Terminal 1 : la base de données locale (Firestore + connexion anonyme)
-    npm run emulators
-    # attends « All emulators ready! »
+- **PostgreSQL**. Dans PowerShell :
+  Remplace `MOT_DE_PASSE` par un mot de passe de ton choix
 
-    # Terminal 2 : l’appli
-    npm run dev:emu
+      winget install PostgreSQL.PostgreSQL.17 --override "--mode unattended --unattendedmodeui minimal --superpassword MOT_DE_PASSE"
+  L’installeur demande un mot de passe pour l’utilisateur `postgres` : note-le. Ensuite, crée l’utilisateur et la base de l’appli (remplace `MOT_DE_PASSE` par un mot de passe de ton choix) :
 
+      & "C:\Program Files\PostgreSQL\17\bin\psql.exe" -U postgres -c "CREATE USER santa PASSWORD 'MOT_DE_PASSE'" -c "CREATE DATABASE santa OWNER santa"
+
+  Enfin, copie `.env.example` en `.env` et mets-y le même mot de passe :
+
+      copy .env.example .env
+      notepad .env
+
+  > Tu as Docker ? Une seule commande suffit à la place :
+  > `docker run -d --name santa-pg --restart unless-stopped -e POSTGRES_USER=santa -e POSTGRES_PASSWORD=MOT_DE_PASSE -e POSTGRES_DB=santa -p 5432:5432 postgres:17`
+
+> Si PowerShell affiche « l’exécution de scripts est désactivée sur ce système » en lançant `npm`, tape une seule fois :
+> `Set-ExecutionPolicy -Scope CurrentUser RemoteSigned`, puis réessaie.
+
+### 2. Démarrer
+
+    npm run dev
+
+Une seule commande lance le serveur (lignes `[serveur]`) et l’appli (lignes `[appli]`).
 Ouvre ensuite **http://localhost:5173** dans ton navigateur.
 
-L’appli se recharge toute seule quand tu modifies le code. Pour arrêter, fais `Ctrl+C` dans chaque terminal.
+L’appli se recharge toute seule quand tu modifies le code, et le serveur redémarre tout seul quand tu modifies `server/`. Pour arrêter : `Ctrl+C`.
 
-### 3. Jouer plusieurs personnes à la fois
+Les données sont gardées dans PostgreSQL : elles restent quand tu arrêtes et relances.
+Si le serveur affiche « Impossible de se connecter à PostgreSQL », vérifie que PostgreSQL tourne et que `DATABASE_URL` est correct dans `.env`.
+
+> Tu avais déjà des listes avec l’ancienne version (fichier `data/santa.db`) ? Copie-les dans PostgreSQL une fois pour toutes avec `npm run import-sqlite`. Tu peux le relancer sans risque : ce qui est déjà importé n’est pas dupliqué.
+
+### 3. Tester sur ton téléphone (même Wi-Fi)
+1. Dans PowerShell, tape `ipconfig` et note l’« Adresse IPv4 » de ta carte Wi-Fi (par exemple `192.168.1.42`).
+2. Sur le téléphone, ouvre `http://192.168.1.42:5173`.
+3. La première fois, Windows demande d’autoriser Node.js dans le pare-feu : coche **Réseaux privés** puis **Autoriser**.
+
+En `http://` simple, le bouton « Partager » et l’installation sur l’écran d’accueil peuvent ne pas marcher : il faut le `https://` du vrai serveur (voir [SERVER.md](SERVER.md)).
+
+### 4. Jouer plusieurs personnes à la fois
 Chaque navigateur compte comme une personne différente. Pour simuler Marie, Lulu et Julie sur le même ordinateur :
 - une fenêtre normale = Marie ;
-- une **fenêtre de navigation privée** = Lulu ;
-- **un autre navigateur** (Edge, Firefox…) = Julie.
+- une **fenêtre InPrivate / de navigation privée** = Lulu ;
+- **un autre navigateur** (Edge, Firefox, Chrome…) = Julie.
 
 Crée une famille avec l’une, copie le lien « Inviter dans la famille » et ouvre-le dans les autres fenêtres.
 
-### 4. Repartir de zéro
-Avec l’émulateur lancé :
+### 5. Repartir de zéro
 
     npm run reset
 
-Cela efface toutes les listes, familles, réservations et personnes. Dans chaque navigateur, efface aussi les données du site pour qu’il oublie qui tu es. Dans Chrome : F12 → **Application** → **Stockage** → **Effacer les données du site**, puis recharge la page. Fermer une fenêtre privée suffit aussi.
+Cela efface toutes les listes, familles, réservations et souhaits (ça marche même si `npm run dev` tourne). Recharge ensuite la page d’accueil : elle oublie toute seule ce qui n’existe plus.
 
-### 5. Tests de sécurité
-Ils vérifient notamment que la propriétaire ne peut jamais voir les réservations, qu’un cadeau ne peut être réservé qu’une fois, et que le blocage vaut dans toutes les familles.
+Pour qu’un navigateur oublie aussi *qui tu es* (et devienne une nouvelle personne), efface les données du site. Dans Edge ou Chrome : F12 → **Application** → **Stockage** → **Effacer les données du site**, puis recharge la page. Fermer une fenêtre privée suffit aussi.
 
-    npm run test:rules            # si l’émulateur n’est PAS lancé (il le démarre tout seul)
-    npm run test:rules:running    # si l’émulateur tourne déjà dans un autre terminal
+### 6. Tests
+Ils vérifient notamment que la propriétaire ne peut jamais voir les réservations, qu’un cadeau ne peut être réservé qu’une fois, que seuls les propriétaires peuvent supprimer une liste ou une famille, etc. Ils utilisent un PostgreSQL temporaire en mémoire (PGlite) : pas besoin que PostgreSQL tourne, et tes données ne sont pas touchées.
 
-⚠️ Les tests effacent les données de l’émulateur.
+    npm test
 
-### 6. Tester la version finale (optionnel)
+### 7. Tester la version finale (optionnel)
+C’est exactement ce qui tournera sur le serveur :
 
-    npm run build      # crée le site optimisé dans dist/
-    npm run preview    # le sert sur http://localhost:4173
-
-Sans fichier `.env`, cette version essaie de se connecter au vrai Firebase. Elle ne sert donc qu’une fois Firebase configuré (voir plus haut).
+    npm run build      # crée le site optimisé dans dist\
+    npm start          # le sert, avec l’API, sur http://localhost:3000
 
 ### Ports utilisés
 | Service | Port |
 |---|---|
-| Appli (dev) | 5173 |
-| Firestore (émulateur) | 8181 (8080 est déjà pris sur cette machine) |
-| Connexion anonyme (émulateur) | 9099 |
+| Appli en développement (`npm run dev`) | 5173 |
+| Serveur + API (`npm run dev` et `npm start`) | 3000 |
+| PostgreSQL | 5432 |
 
-Si un port est occupé (« port taken »), un émulateur tourne sans doute déjà dans un autre terminal : ferme-le ou réutilise-le.
+Si un port est occupé, `npm run dev` tourne sans doute déjà dans une autre fenêtre : ferme-la.
+Pour changer le port du serveur : `$env:PORT=4000; npm start` (PowerShell). En mode `dev`, l’appli s’attend à trouver le serveur sur le port 3000.
 
 ## Bon à savoir
-- La propriétaire est reconnue par navigateur/téléphone. Modifie ta liste depuis le téléphone où tu l’as créée. Effacer les données de ce navigateur fait perdre le droit de modification.
-- Les photos sont compressées dans le navigateur (JPEG d’environ 800 px) et stockées dans Firestore, donc pas besoin de l’offre payante Storage.
+- **Qui est qui :** chaque navigateur ou téléphone reçoit un identifiant secret aléatoire, gardé dans le navigateur. Modifie ta liste depuis le téléphone où tu l’as créée. Effacer les données de ce navigateur fait perdre le droit de modification.
+- **Supprimer une liste :** bouton « 🗑️ Supprimer ma liste » en bas de ta liste. Les souhaits et les réservations sont effacés, et la liste disparaît de toutes les familles.
+- **Supprimer une famille :** bouton « 🗑️ Supprimer la famille » en bas de la page de la famille. Seule la personne qui l’a créée le voit. Le lien de la famille ne marche plus, mais les listes de chacun restent, avec leur propre lien.
+- **Photos :** elles sont compressées dans le navigateur (JPEG d’environ 800 px) puis enregistrées dans la base.
+- **Temps réel :** quand quelqu’un réserve un cadeau ou ajoute un souhait, les autres écrans se mettent à jour tout seuls.

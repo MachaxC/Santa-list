@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import ItemCard from '../components/ItemCard';
 import { claimItem, getList, unclaimItem, watchClaims, watchItems } from '../lib/api';
-import { getGroups, getGuestName, rememberVisitedList, setGuestName } from '../lib/storage';
+import { forgetList, getGroups, getGuestName, rememberVisitedList, setGuestName } from '../lib/storage';
 
 export default function GuestList({ user, listId }) {
   const [list, setList] = useState(undefined);
@@ -15,7 +15,8 @@ export default function GuestList({ user, listId }) {
   useEffect(() => {
     getList(listId).then((l) => {
       setList(l);
-      if (l && l.ownerUid !== user.uid) rememberVisitedList(l);
+      if (!l) forgetList(listId);
+      else if (l.ownerUid !== user.uid) rememberVisitedList(l);
     }).catch((e) => setError(e.message));
   }, [listId]);
 
@@ -24,7 +25,9 @@ export default function GuestList({ user, listId }) {
 
   useEffect(() => {
     if (!isGuest) return undefined;
-    const onErr = (e) => setError(e.message);
+    const onErr = (e) => {
+      if (e.status === 404) { forgetList(listId); setList(null); } else setError(e.message);
+    };
     const u1 = watchItems(listId, setItems, onErr);
     const u2 = watchClaims(listId, setClaims, onErr);
     return () => { u1(); u2(); };
@@ -32,7 +35,7 @@ export default function GuestList({ user, listId }) {
 
   if (error) return <p className="error">{error}</p>;
   if (list === undefined) return <p className="muted center">Chargement…</p>;
-  if (list === null) return <p className="card center">Cette liste n’existe pas.</p>;
+  if (list === null) return <p className="card center">Cette liste n’existe pas (ou a été supprimée).</p>;
   if (isOwner) {
     window.location.replace(`#/list/${listId}/edit`);
     return null;
@@ -65,10 +68,10 @@ export default function GuestList({ user, listId }) {
       if (claim?.claimerUid === user.uid) {
         await unclaimItem(listId, item.id);
       } else if (!claim) {
-        await claimItem(listId, item.id, user.uid, name);
+        await claimItem(listId, item.id, name);
       }
     } catch (e) {
-      if (e.code === 'permission-denied') {
+      if (e.status === 409) {
         window.alert('Trop tard, quelqu’un vient de choisir ce cadeau !');
       } else {
         setError(e.message);

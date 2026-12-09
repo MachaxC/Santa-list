@@ -1,7 +1,11 @@
 import { useEffect, useState } from 'react';
-import { addListToGroup, createList, getGroup, getList, watchGroupLists } from '../lib/api';
+import {
+  addListToGroup, createList, deleteGroup, getGroup, getList, renameGroup, watchGroupLists,
+} from '../lib/api';
 import { appUrl, shareLink } from '../lib/share';
-import { getGuestName, getMyLists, rememberGroup, rememberMyList, rememberVisitedList, setGuestName } from '../lib/storage';
+import {
+  forgetGroup, getGuestName, getMyLists, rememberGroup, rememberMyList, rememberVisitedList, setGuestName, updateGroup,
+} from '../lib/storage';
 
 export default function FamilyPage({ user, groupId }) {
   const [group, setGroup] = useState(undefined);
@@ -11,6 +15,7 @@ export default function FamilyPage({ user, groupId }) {
   const [shareMsg, setShareMsg] = useState('');
   const [error, setError] = useState(null);
   const [ownLists, setOwnLists] = useState([]);
+  const [newName, setNewName] = useState(null); // null = not editing the family name
 
   // My lists from other families/links, so I can add the same list here.
   useEffect(() => {
@@ -22,6 +27,7 @@ export default function FamilyPage({ user, groupId }) {
     getGroup(groupId).then((g) => {
       setGroup(g);
       if (g) rememberGroup(g);
+      else forgetGroup(groupId);
     }).catch((e) => setError(e.message));
   }, [groupId]);
 
@@ -30,12 +36,14 @@ export default function FamilyPage({ user, groupId }) {
     return watchGroupLists(groupId, (all) => {
       setLists(all);
       all.forEach((l) => (l.ownerUid === user.uid ? rememberMyList(l) : rememberVisitedList(l)));
-    }, (e) => setError(e.message));
+    }, (e) => {
+      if (e.status === 404) { forgetGroup(groupId); setGroup(null); } else setError(e.message);
+    });
   }, [group, groupId, user.uid]);
 
   if (error) return <p className="error">{error}</p>;
   if (group === undefined) return <p className="muted center">Chargement…</p>;
-  if (group === null) return <p className="card center">Cette famille n’existe pas.</p>;
+  if (group === null) return <p className="card center">Cette famille n’existe pas (ou a été supprimée).</p>;
 
   const myList = lists.find((l) => l.ownerUid === user.uid);
   const others = lists.filter((l) => l.ownerUid !== user.uid);
@@ -47,7 +55,7 @@ export default function FamilyPage({ user, groupId }) {
     setCreating(true);
     try {
       setGuestName(n);
-      const list = await createList({ title: `La liste de Noël de ${n}`, ownerName: n, ownerUid: user.uid, groupId });
+      const list = await createList({ title: `La liste de Noël de ${n}`, ownerName: n, groupId });
       rememberMyList(list);
       window.location.hash = `#/list/${list.id}/edit`;
     } catch (err) {
@@ -67,6 +75,35 @@ export default function FamilyPage({ user, groupId }) {
     }
   }
 
+  async function removeFamily() {
+    const ok = window.confirm(
+      `Supprimer la famille « ${group.name} » ?\n\nLe lien ne marchera plus. Les listes de chacun ne sont pas effacées : `
+      + 'elles restent accessibles avec leur propre lien.',
+    );
+    if (!ok) return;
+    try {
+      await deleteGroup(groupId);
+      forgetGroup(groupId);
+      window.location.hash = '#/home';
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function saveName(e) {
+    e.preventDefault();
+    const n = newName.trim();
+    if (!n || n === group.name) { setNewName(null); return; }
+    try {
+      const g = await renameGroup(groupId, n);
+      setGroup(g);
+      updateGroup(g);
+      setNewName(null);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   async function share() {
     const msg = await shareLink({
       title: group.name,
@@ -76,13 +113,38 @@ export default function FamilyPage({ user, groupId }) {
     setShareMsg(msg);
     if (msg) setTimeout(() => setShareMsg(''), 4000);
   }
+      // <form className="card stack" onSubmit={onCreateFamily}>
+      //   <h2>Créer une famille</h2>
+      //   <p className="muted small">Un seul lien à partager pour réunir les listes de tout le monde.</p>
+      //   <label>
+      //     Nom de la famille
+      //     <input value={familyName} onChange={(e) => setFamilyName(e.target.value)} maxLength={100} required placeholder="Noël en famille 2026" />
+      //   </label>
+      //   <button className="primary" disabled={busy}>Créer la famille</button>
+      // </form>
 
   return (
     <div className="stack">
       <section className="card hero">
-        <h1>👨‍👩‍👧 {group.name}</h1>
+        {newName === null ? (
+          <h1 className="expand">
+            <span>👨‍👩‍👧 {group.name}</span>
+            {group.createdBy === user.uid && (
+                <button className="ghost small" onClick={() => setNewName(group.name)} title="Renommer la famille">✏️</button>
+            )}
+          </h1>
+        ) : (
+          <form className="row" onSubmit={saveName}>
+            <input value={newName} onChange={(e) => setNewName(e.target.value)} maxLength={100} required autoFocus />
+            <button className="primary">Enregistrer</button>
+            <button type="button" className="ghost" onClick={() => setNewName(null)}>Annuler</button>
+          </form>
+        )}
         <p className="muted">Toutes les listes de la famille, au même endroit. Partage ce lien une seule fois : chacun peut y ajouter sa liste.</p>
-        <button className="primary" onClick={share}>📤 Inviter dans la famille</button>
+        <section className='expand'>
+          <button className="primary" onClick={share}>📤 Inviter dans la famille</button>
+          <button className="ghost small danger" onClick={removeFamily}>🗑️ Supprimer la famille</button>
+        </section>
         {shareMsg && <p className="success small">{shareMsg}</p>}
       </section>
 
@@ -91,7 +153,7 @@ export default function FamilyPage({ user, groupId }) {
         {lists.length === 0 && <p className="muted">Personne n’a encore créé de liste ici.</p>}
         <ul className="links">
           {myList && (
-            <li><a href={`#/list/${myList.id}/edit`}>⭐ Ma liste <span className="muted">· {myList.title}</span></a></li>
+            <li><a href={`#/list/${myList.id}/edit`}>⭐ Ma liste <span className="muted"></span></a></li>
           )}
           {others.map((l) => (
             <li key={l.id}><a href={`#/list/${l.id}`}>🎁 {l.ownerName} <span className="muted">· {l.title}</span></a></li>
@@ -121,6 +183,8 @@ export default function FamilyPage({ user, groupId }) {
           <button className="primary" disabled={creating}>{creating ? 'Création…' : 'Créer ma liste'}</button>
         </form>
       )}
+
+
     </div>
   );
 }

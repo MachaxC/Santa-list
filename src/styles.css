@@ -29,6 +29,8 @@ p { margin: 0; }
 .muted { color: var(--muted); }
 .small { font-size: 0.85rem; }
 .center { text-align: center; }
+.right {align-self: flex-end; }
+.expand { display: flex; justify-content: space-between; align-items: center; align-self: stretch;}
 .error { color: var(--red-dark); background: #fde8eb; padding: 10px; border-radius: 10px; }
 .success { color: var(--green); }
 label { display: flex; flex-direction: column; gap: 6px; font-weight: 600; font-size: 0.95rem; }
@@ -41,6 +43,70 @@ button:disabled { opacity: 0.6; }
 .primary:active { background: var(--red-dark); }
 .ghost { background: #f4ece4; color: var(--ink); }
 .danger { color: var(--red-dark); }
+.dropdown {
+ position: relative;
+  display: inline-block;
+}
+.dropdown:hover .dropdown-content {
+  display: block;
+  background: var(--cream)
+}
+
+.dropdown-button {
+  /* padding: 10px 20px; */
+  font-size: 20px;
+  cursor: pointer;
+  border: 1px solid #333;
+  /* border-radius: 10px; */
+  background-color: var(--cream)
+}
+.dropdown-content {
+  display: none;
+  /* position: absolute; */
+  position: fixed;
+  /* overflow: auto; */
+  box-shadow: 0px 8px 16px 0px rgba(0,0,0,0.2);
+  /* background-color: #f1f1f1; */
+  /* min-width: 160px; */ 
+  /* z-index: 1; */
+  border-radius: 10px;
+}
+.dropdown-content a {
+  color: black;
+  /* padding: 12px 16px; */
+  text-decoration: none;
+  /* display: flex; */
+  /* justify-content: space-between; */
+  /* align-items: center; */
+  /* align-self: stretch; */
+  /* justify-content:fle; */
+
+  display: flex;
+  
+  gap: 10px;
+  padding: 5px 5px 10px 10px;
+  /* flex-wrap: wrap; */
+  /* align-items: center; */
+}
+.dropdown-content:hover a{
+  display: block;
+  background: #1f6f43
+}
+/*
+.dropbtn {
+  background-color: #3498DB;
+  color: white;
+  padding: 16px;
+  font-size: 16px;
+  border: none;
+  cursor: pointer;
+}
+.dropbtn:hover, .dropbtn:focus {
+  background-color: #2980B9; */
+/* } */
+.show {display: block;}
+.link-row {display: flex;}
+.link-row a {flex: 1;}
 button.link { background: none; padding: 0; color: var(--muted); text-decoration: underline; font-weight: 400; }
 .links { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 8px; }
 .links a { display: block; padding: 12px; background: #fdf3ea; border-radius: 12px; color: var(--ink); text-decoration: none; font-weight: 600; }

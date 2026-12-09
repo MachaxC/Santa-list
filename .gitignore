@@ -1,7 +1,11 @@
 node_modules
 dist
 dev-dist
+data
 .env
-.firebase
-*-debug.log
+.env*
+!.env.example
+*.sql
+*.dump
+*.log
 .vs

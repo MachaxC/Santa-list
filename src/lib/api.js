@@ -1,102 +1,70 @@
-import {
-  addDoc, collection, deleteDoc, doc, getDoc, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, updateDoc, arrayUnion, arrayRemove, writeBatch,
-} from 'firebase/firestore';
-import { db } from '../firebase';
+import { getToken } from './user';
 
-export async function createList({ title, ownerName, ownerUid, groupId = null }) {
-  const ref = await addDoc(collection(db, 'lists'), {
-    title, ownerName, ownerUid, groupIds: [], createdAt: serverTimestamp(),
+async function request(method, path, body) {
+  const res = await fetch(`/api${path}`, {
+    method,
+    headers: { 'X-User-Token': getToken(), ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined,
   });
-  const list = { id: ref.id, title, ownerName, ownerUid };
-  if (groupId) await addListToGroup(list, groupId);
-  return list;
-}
-
-/** One list can be shown in several families; locks are per list, so they are shared everywhere. */
-// Each family keeps a members/{listId} entry; the list keeps groupIds to link back.
-export function addListToGroup(list, groupId) {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'lists', list.id), { groupIds: arrayUnion(groupId) });
-  batch.set(doc(db, 'groups', groupId, 'members', list.id), {
-    title: list.title, ownerName: list.ownerName, ownerUid: list.ownerUid, addedAt: serverTimestamp(),
-  });
-  return batch.commit();
-}
-
-export function removeListFromGroup(listId, groupId) {
-  const batch = writeBatch(db);
-  batch.update(doc(db, 'lists', listId), { groupIds: arrayRemove(groupId) });
-  batch.delete(doc(db, 'groups', groupId, 'members', listId));
-  return batch.commit();
-}
-
-export async function createGroup({ name, createdBy }) {
-  const ref = await addDoc(collection(db, 'groups'), { name, createdBy, createdAt: serverTimestamp() });
-  return { id: ref.id, name };
-}
-
-export async function getGroup(groupId) {
-  const snap = await getDoc(doc(db, 'groups', groupId));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-}
-
-export function watchGroupLists(groupId, cb, onError) {
-  return onSnapshot(collection(db, 'groups', groupId, 'members'), (snap) => {
-    const lists = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    lists.sort((a, b) => a.ownerName.localeCompare(b.ownerName, 'fr'));
-    cb(lists);
-  }, onError);
-}
-
-export async function getList(listId) {
-  const snap = await getDoc(doc(db, 'lists', listId));
-  return snap.exists() ? { id: snap.id, ...snap.data() } : null;
-}
-
-export function watchItems(listId, cb, onError) {
-  const q = query(collection(db, 'lists', listId, 'items'), orderBy('createdAt', 'asc'));
-  return onSnapshot(q, (snap) => cb(snap.docs.map((d) => ({ id: d.id, ...d.data() }))), onError);
-}
-
-/** Guests only — the security rules refuse this to the list owner. */
-export function watchClaims(listId, cb, onError) {
-  return onSnapshot(collection(db, 'lists', listId, 'claims'), (snap) => {
-    const claims = {};
-    snap.docs.forEach((d) => { claims[d.id] = d.data(); });
-    cb(claims);
-  }, onError);
-}
-
-function cleanItem({ name, link, image, note }) {
-  const data = { name: name.trim() };
-  data.link = link?.trim() || null;
-  data.image = image || null;
-  data.note = note?.trim() || null;
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Erreur ${res.status}`);
+    err.status = res.status;
+    throw err;
+  }
   return data;
 }
 
-export function addItem(listId, item) {
-  return addDoc(collection(db, 'lists', listId, 'items'), {
-    ...cleanItem(item), createdAt: serverTimestamp(),
-  });
+/** Returns null instead of throwing when the thing does not exist (or was deleted). */
+const orNull = (p) => p.catch((e) => { if (e.status === 404) return null; throw e; });
+
+/**
+ * Loads data now, then reloads it every time the server says it changed.
+ * Returns an unsubscribe function.
+ */
+function watch(channel, load, cb, onError) {
+  let stopped = false;
+  const refresh = () => load().then((d) => { if (!stopped) cb(d); }, (e) => { if (!stopped) onError?.(e); });
+  const es = new EventSource(`/api/events?${channel}`);
+  es.onmessage = refresh;
+  es.onopen = refresh; // also catches up after a lost connection
+  refresh();
+  return () => { stopped = true; es.close(); };
 }
 
-export function updateItem(listId, itemId, item) {
-  return updateDoc(doc(db, 'lists', listId, 'items', itemId), cleanItem(item));
-}
+// ---- Families ----
+export const createGroup = ({ name }) => request('POST', '/groups', { name });
+export const getGroup = (groupId) => orNull(request('GET', `/groups/${groupId}`));
+export const renameGroup = (groupId, name) => request('PUT', `/groups/${groupId}`, { name: name.trim() });
+export const deleteGroup =(groupId) => request('DELETE', `/groups/${groupId}`);
+export const watchGroupLists = (groupId, cb, onError) =>
+  watch(`group=${groupId}`, () => request('GET', `/groups/${groupId}/lists`), cb, onError);
 
-export function deleteItem(listId, itemId) {
-  return deleteDoc(doc(db, 'lists', listId, 'items', itemId));
-}
+/** One list can be shown in several families; locks are per list, so they are shared everywhere. */
+export const addListToGroup = (list, groupId) => request('PUT', `/groups/${groupId}/lists/${list.id}`);
+export const removeListFromGroup = (listId, groupId) => request('DELETE', `/groups/${groupId}/lists/${listId}`);
 
-/** Fails with permission-denied if someone else locked it first. */
-export function claimItem(listId, itemId, claimerUid, claimerName) {
-  return setDoc(doc(db, 'lists', listId, 'claims', itemId), {
-    claimerUid, claimerName, createdAt: serverTimestamp(),
-  });
-}
+// ---- Lists ----
+export const createList = ({ title, ownerName, groupId = null }) => request('POST', '/lists', { title, ownerName, groupId });
+export const getList = (listId) => orNull(request('GET', `/lists/${listId}`));
+export const deleteList = (listId) => request('DELETE', `/lists/${listId}`);
 
-export function unclaimItem(listId, itemId) {
-  return deleteDoc(doc(db, 'lists', listId, 'claims', itemId));
+// ---- Wishes ----
+export const watchItems = (listId, cb, onError) =>
+  watch(`list=${listId}`, () => request('GET', `/lists/${listId}/items`), cb, onError);
+
+function cleanItem({ name, link, image, note }) {
+  return { name: name.trim(), link: link?.trim() || null, image: image || null, note: note?.trim() || null };
 }
+export const addItem = (listId, item) => request('POST', `/lists/${listId}/items`, cleanItem(item));
+export const updateItem = (listId, itemId, item) => request('PUT', `/lists/${listId}/items/${itemId}`, cleanItem(item));
+export const deleteItem = (listId, itemId) => request('DELETE', `/lists/${listId}/items/${itemId}`);
+
+// ---- Locks (guests only — the server refuses them to the list owner) ----
+export const watchClaims = (listId, cb, onError) =>
+  watch(`list=${listId}`, () => request('GET', `/lists/${listId}/claims`), cb, onError);
+
+/** Fails with status 409 if someone else locked it first. */
+export const claimItem = (listId, itemId, claimerName) =>
+  request('POST', `/lists/${listId}/items/${itemId}/claim`, { claimerName });
+export const unclaimItem = (listId, itemId) => request('DELETE', `/lists/${listId}/items/${itemId}/claim`);

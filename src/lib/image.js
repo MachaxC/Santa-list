@@ -1,6 +1,6 @@
 /**
- * Shrinks a picked photo so it fits comfortably inside a Firestore document
- * (limit 1 MiB). Returns a JPEG data URL.
+ * Shrinks a picked photo so it stays small in the database
+ * (the server accepts up to ~900 KB). Returns a JPEG data URL.
  */
 export async function compressImage(file, maxSize = 800, maxBytes = 300_000) {
   const bitmap = await loadBitmap(file);

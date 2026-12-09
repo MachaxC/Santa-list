@@ -7,6 +7,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      workbox: { navigateFallbackDenylist: [/^\/api\//] },
       includeAssets: ['icon.svg'],
       manifest: {
         name: 'Ma liste au Père Noël',
@@ -24,5 +25,8 @@ export default defineConfig({
       },
     }),
   ],
+  // In dev, Vite serves the app and forwards /api to the Node server (npm run dev starts both).
+  server: { proxy: { '/api': 'http://localhost:3000' } },
+  preview: { proxy: { '/api': 'http://localhost:3000' } },
   test: { include: ['tests/**/*.test.js'], testTimeout: 20000 },
 });
